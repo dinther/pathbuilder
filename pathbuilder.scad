@@ -536,7 +536,7 @@ function pb_fillet(pts, index, radius, segments=0) = let(
 ) cos_angle <= -1 + 1e-9? [b] : let(
     tan_half_angle = sqrt((1 - cos_angle) / (1 + cos_angle)),
     bf_length = abs(radius) / tan_half_angle,
-    e2=assert(bf_length <= l1 + 1e-9 && bf_length <= l2 + 1e-9, str("Fillet radius ", abs(radius), " can not be applied at point ", b, ". Max radius is ", min(l1, l2) * tan_half_angle)),
+    e2=assert(bf_length < l1 || bf_length < l2, str("Fillet radius ", abs(radius), " can not be applied at point ", b, ". Max radius is ", max(l1, l2) * tan_half_angle)),
     ba_u = ba/l1,
     bc_u = bc/l2,
     bf = ba_u*bf_length,
