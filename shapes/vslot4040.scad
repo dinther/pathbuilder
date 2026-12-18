@@ -31,7 +31,7 @@ module vslot4040_inner(offset=0){
 module vslot4040(length, filletRadius = 1){
     linear_extrude(length)
     difference(){
-        vslot4040_outer(filletRadius);
+        vslot4040_outer(filletRadius=filletRadius);
         vslot4040_inner(0);
         translate([10,10]) circle(d=4.6);
         translate([10,-10]) circle(d=4.6);

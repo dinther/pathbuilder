@@ -1,6 +1,6 @@
 use <pathbuilder.scad>
 use <meshbuilder.scad>
-use <pointUtils.scad>
+use <pointutils.scad>
 
 $fn=8;
 
@@ -16,7 +16,7 @@ module taperedScrew(startRadius = 5, endRadius = 2, angle = 0, pitch=2, threadDe
     ];
     echo(pl[1]);
     union(){
-        buildMeshFromPointLayers(pl, true, true,true, true, true);
+        buildMeshFromPointLayers(pl, true, true,true, true);
         cylinder(h = steps * zStep, r1=startRadius, r2=endRadius);
     }
     

@@ -26,6 +26,8 @@
 //  This value controls how many line segments are created for all types of spline curves.
 $pb_spline = 10;
 
+function pb_splineSegments() = is_undef($pb_spline)? 10 : $pb_spline;
+
 //  function svgPoints(s)
 //
 //  Processes a SVG path string and returns a 2D point list. This allows user point manipulation before the points are used.
@@ -40,7 +42,7 @@ function svgPoints(path, z=undef) = let(
 //  Processes a SVG path string and returns a 2D polygon.
 //  path       (list) String compliant with SVG path syntax plus the extra commands introduced in pathBuilder.
 //  return  (polygon) polygon can be further handled by any openSCAD command.
-module svgShape(path="", _i=-2, _p=undef, _first_CW=undef, $pb_spline=10){
+module svgShape(path="", _i=-2, _p=undef, _first_CW=undef){
     _p = _p==undef? svgPoints(path) : _p;
     l = len(_p);
     _first_CW = _i<-1? pb_is_CW(_p[0]) : _first_CW;
@@ -134,7 +136,7 @@ function pb_translate_pts(pts, translate=[0,0,0])= translate[2]!=undef? [for(p=p
 //  pts     (list)  List of 2D or 3D points.
 //  scale   (list)  List of two or three scale values for each axis x,y, and z
 //  return  (list)  List of translated 2D or 3D points.
-function pb_scale_pts(pts, scale=[1,1,1])= scale[2]!=undef? [for(p=pts)[p[0]*scale[0],p[1]? p[1]*scale[1] : scale[1], p[2]!=undef? p[2]*scale[2] : scale[2]]] : [for(p=pts)[p[0]*scale[0],p[1]? p[1]*scale[1] : scale[1]]];
+function pb_scale_pts(pts, scale=[1,1,1])= scale[2]!=undef? [for(p=pts)[p[0]*scale[0],p[1]*scale[1], p[2]!=undef? p[2]*scale[2] : scale[2]]] : [for(p=pts)[p[0]*scale[0],p[1]*scale[1]]];
 
 //  function  pb_segmentsPerCircle(r)
 //
@@ -176,6 +178,18 @@ function pb_subList(list, start=0, end) = let(l = len(list), s = start<0? l+star
 //  return      (string) String containing all items from the list.
 function pb_valuesToString(list, seperator=",", _i=0, _s="") = _i>len(list)-1? _s : pb_valuesToString(list, seperator, _i+1, str(_s, list[_i],_i==len(list)-1? "" : seperator));
 
+function pb_intToString(n) = n<10? str(n) : str(pb_intToString(floor(n/10)), n%10);
+
+function pb_trimZeros(s, _e) = let(e = _e==undef? len(s) : _e) e>0 && s[e-1]=="0"? pb_trimZeros(s, e-1) : substr(s, 0, e);
+
+function pb_numToString(v, decimals=8) = let(
+    f = pow(10, decimals),
+    s = round(abs(v) * f),
+    ip = floor(s / f),
+    fp = s - ip * f,
+    fs = pb_trimZeros(substr(pb_intToString(fp + f), 1))
+) str(v<0 && s>0? "-" : "", pb_intToString(ip), fs==""? "" : str(".", fs));
+
 
 
 //  function pb_removeAdjacentDuplicates(s)
@@ -187,6 +201,24 @@ function pb_valuesToString(list, seperator=",", _i=0, _s="") = _i>len(list)-1? _
 function pb_removeAdjacentDuplicates(pts=[], testLastToFirst=true, _i=0, _r=[]) = let(
     l = len(pts), _n = testLastToFirst? (_i==l-1? 0: _i+1) : _i+1
 ) _i<l? pb_removeAdjacentDuplicates(pts, testLastToFirst, _i+1, pts[_i] == pts[_n]? _r : concat(_r,[pts[_i]])) : _r;
+
+function pb_removeAdjacentDuplicatesMap(pts=[]) = let(
+    l = len(pts),
+    keep = [for(i=[0:1:l-1]) i==0 || (pts[i]!=pts[i-1] && !(i==l-1 && pts[i]==pts[0]))],
+    count = _pb_runningIndex(keep),
+    map = [for(i=[0:1:l-1]) !keep[i] && i==l-1 && pts[i]==pts[0]? 0 : count[i]]
+) [[for(i=[0:1:l-1]) if (keep[i]) pts[i]], map];
+
+function _pb_runningIndex(keep, _i=0, _n=-1, _r=[]) = _i==len(keep)? _r : let(n = keep[_i]? _n+1 : _n) _pb_runningIndex(keep, _i+1, n, concat(_r, [n]));
+
+function pb_mapSteps(steps=[], map=[], n=0) = let(
+    is_end = function(s) s[0]==4 || s[0]==5,
+    m = [for(s=steps) [for(k=[0:1:len(s)-1]) k==1? (is_end(s)? n-1 : map[s[1]]) : s[k]]]
+) concat(
+    [for(s=m) if (s[0]==0) s],
+    [for(s=m) if (s[0]!=0 && !is_end(s) && s[1]==0) s],
+    [for(s=m) if (s[0]!=0 && !is_end(s) && s[1]!=0) s],
+    [for(s=m) if (is_end(s)) s]);
 
 
 //  string handling code from rColyer on Github
@@ -333,7 +365,7 @@ function _pb_intersect_sort(list, sort_idx=2) =
 //  s       (list)  String representing a number. Valid characters are +-0123456789e and .
 //  return  (number)  Can be either integer positive or negative or floating point value positive or negative
 function pb_parseNum(s, _i=0, _n=0, _d=0, _r1=0, _r2=0) = _i==len(s)? s[0]=="-"? -(_r1+_r2) : _r1+_r2 : let(
-        o = ord(s[_i]), f = o==101? pb_parseNum(pb_substring(s, _i+1, len(s))) : 0, _n = o==45 || o==43? 1: _n,
+        o = ord(s[_i]), f = o==101 || o==69? pb_parseNum(pb_substring(s, _i+1, len(s))) : 0, _n = o==45 || o==43? 1: _n,
         _d = o == 46? _i+1 : _d, c = (o>47 && o<58), _r1 = c&&_d==0? _r1*10+(o-48) : _r1, _r2 = c&&_d!=0? _r2+(o-48) * pow(10,-_i+_d-1) : _r2
     ) pb_parseNum(pb_replacechar(s), f==0? _i+1 : len(s), _n, _d, _r1, _r2) * pow(10,f);
 
@@ -343,7 +375,7 @@ function pb_parseNum(s, _i=0, _n=0, _d=0, _r1=0, _r2=0) = _i==len(s)? s[0]=="-"?
 //  commandList (list)    List of SVG and Pathbuilder commands. Each item consists of a command identifier and a number list.
 //  return      (string)  String compliant with SVG path syntax plus the extra commands introduced in pathBuilder.
 function pb_commandListToPath(commandList = []) =
-    pb_valuesToString([for(command = commandList) str(command[0],pb_valuesToString(command[1]))],"");
+    pb_valuesToString([for(command = commandList) str(command[0],pb_valuesToString([for(v=command[1]) pb_numToString(v)]))],"");
            
 //  function pb_tokenizeSvgPath(s)
 //
@@ -357,15 +389,16 @@ function pb_tokenizeSvgPath(s, _i=0, _cmds=[], _cmd=[], _w = "", _d=0) =
     _i>len(s)-1?  _cmds : let(
         l=len(s), c1 = s[_i], a1 = ord(c1), a2 = ord(s[min(l-1,_i+1)]), _d = a2==46? _d+1 : _d,
         //   0=number            1=sign                3=sep                 4=dot       5=exp                    2=char
-        t1 = a1>47 && a1<58? 0 : a1==43 || a1==45? 1 : a1==32 || a1==44? 3 : a1==46? 4 : (a1==101 || a1==69)? 5 : 2,
+        t1 = a1>47 && a1<58? 0 : a1==43 || a1==45? 1 : a1==32 || a1==44 || (a1>=9 && a1<=13)? 3 : a1==46? 4 : pb_isExp(s, _i)? 5 : 2,
         //   6=end        0=number            1=sign                3=sep                 4=dot         5=exp                    2=char
-        t2 = _i==l-1? 6 : (a2>47 && a2<58)? 0 : a2==43 || a2==45? 1 : a2==32 || a2==44? 3 : a2==46? 4 : (a2==101 || a2==69)? 5 : 2,
+        t2 = _i==l-1? 6 : (a2>47 && a2<58)? 0 : a2==43 || a2==45? 1 : a2==32 || a2==44 || (a2>=9 && a2<=13)? 3 : a2==46? 4 : pb_isExp(s, _i+1)? 5 : 2,
         c =
         t1==2&&t2==0? 1 :           //  char to num   "m 0 0 cha
         t1==2&&t2==3? 2 :           //  char to sep
         t1==2&&t2==1? 3 :           //  char to sign
         t1==2&&t2==4? 4 :           //  char to dot
         t1==2&&t2==6? 5 :           //  char to end
+        t1==2&&t2==2&&(a1==122||a1==90)? 12 :
         t1==0&&t2==2? 6 :           //  num to char
         t1==0&&t2==3? 7 :           //  num to sep
         t1==0&&t2==1? 8 :           //  num to sign
@@ -379,9 +412,11 @@ function pb_tokenizeSvgPath(s, _i=0, _cmds=[], _cmd=[], _w = "", _d=0) =
         w = t1!=3? str(_w,c1) : _w,
         //w = t1!=3? str(_w,c1) : _w,
         _cmd = c>0||t2==6? t1==2? [w,[]] : [_cmd[0],concat(_cmd[1],[pb_parseNum(w)])] : _cmd,
-        _cmds = (t1==0 || t1==3 || t2==6) && (t2==2|| t2==6)? concat(_cmds, [_cmd]) : _cmds,
+        _cmds = (t1==0 || t1==3 || t2==6 || c==12) && (t2==2|| t2==6) && _cmd!=[]? concat(_cmds, [_cmd]) : _cmds,
         _w = c>0? "" : w
     )pb_tokenizeSvgPath(s=s, _i=_i+1, _cmds=_cmds, _cmd=_cmd, _w=_w, _d=dc);
+
+function pb_isExp(s, i) = let(a = ord(s[i]), p = i>0? ord(s[i-1]) : 32, n = i<len(s)-1? ord(s[i+1]) : 32) (a==101 || a==69) && ((p>47 && p<58) || p==46) && ((n>47 && n<58) || n==43 || n==45);
 
 
 //  function checks command list and splits command list to multiple command lists for every m or M command
@@ -408,16 +443,18 @@ function pb_processCommandLists(cmds_list) = [for (cmds=cmds_list) pb_processCom
 //          return[3][0]    (list)  2D point representing the control point of the last command which must have been a quadratic spline type. Otherwise empty ([])
 //          return[3][1]    (list)  2D point representing the control point of the last command which must have been a cubic spline type. Otherwise empty ([])
 
-function pb_processCommands(cmds=[], _i=0, _r=[[],[],0,[[],[]]], _f=[]) = 
+function pb_processCommands(cmds=[], _i=0, _r=[[],[],0,[[],[]]], _f=[], _closed=false) =
         assert(is_list(cmds) && len(cmds) > 0 && (cmds[0][0] == "m" || cmds[0][0] == "M"), str("cmds must be a list and start with a M (move) command but started with ",cmds[0][0]))
-        _i==len(cmds)? concat(_f,[[_r[0],concat(_r[1],[[4,len(_r[0])-1]])]]) : let(
+        _i==len(cmds)? concat(_f,[[_r[0],concat(_r[1],[[pb_isClosed(_r[0], _closed)? 4 : 5,len(_r[0])-1]])]]) : let(
         cmd = cmds[_i],
-        o = ord(cmd[0]),
         c = cmd[0],
+        move = c=="m" || c=="M",
+        restart = _closed && !move && c!="z" && c!="Z" && c!="fillet" && c!="chamfer" && c!="angle" && c!="Angle"
+    ) restart? pb_processCommands(concat([for(j=[0:1:_i-1]) cmds[j]], [["M", _r[0][0]]], [for(j=[_i:1:len(cmds)-1]) cmds[j]]), _i, _r, _f, _closed) : let(
         a = _r[2],
         ctl = _r[3],
         l = pb_last(_r[0]),
-        d = c=="m"? _pb_line(_r[0], true,cmd[1],a,true) :
+        d = c=="m"? _pb_line(_closed? [_r[0][0]] : _r[0], true,cmd[1],a,true) :
             c=="M"? _pb_line(_r[0], false, cmd[1],a,true) :
             c=="l"? _pb_line(_r[0], true, cmd[1], a, false) :
             c=="L"? _pb_line(_r[0], false, cmd[1], a, false) :
@@ -440,15 +477,17 @@ function pb_processCommands(cmds=[], _i=0, _r=[[],[],0,[[],[]]], _f=[]) =
             c=="Polar"? _pb_polar(_r[0], cmd[1]) :
             c=="forward"? _pb_forward(l, cmd[1], true, a) :
             c=="Forward"? _pb_forward(l, cmd[1], false, a) :
-            c=="angle"? _pb_angle(cmd[1], false, a) :
-            c=="Angle"? _pb_angle(cmd[1], true, a) :
+            c=="angle"? _pb_angle(cmd[1], true, a) :
+            c=="Angle"? _pb_angle(cmd[1], false, a) :
             c=="segment"? _pb_segment(last=l, args=cmd[1], rel=true) :
             c=="Segment"? _pb_segment(last=l, args=cmd[1], rel=false) :
             c=="fillet"? _pb_fillet(_r[0], cmd[1], a) :
-            c=="chamfer"? _pb_chamfer(_r[0], cmd[1], a) : [],
-        _f = (c=="m" || c=="M") && _r[0]!=[]? concat(_f, [[_r[0],concat(_r[1],[[4,len(_r[0])-1]]),_r[2],_r[3]]]) : _f,
-        r = c=="m" || c=="M"? d : d==[]? _r : [concat(_r[0], d[0]),concat(_r[1], d[1]), is_num(d[2])? d[2] : _r[2],d[3]]
-    ) pb_processCommands(cmds, _i+1, c=="m" || c=="M"? d : d==[]? _r : [concat(_r[0], d[0]),concat(_r[1], d[1]), is_num(d[2])? d[2] : _r[2],is_list(d[3])? d[3]: [[],[]]], _f);
+            c=="chamfer"? _pb_chamfer(_r[0], cmd[1], a) :
+            assert(false, str("Unknown path command: \"", c, "\"")) [],
+        _f = move && _r[0]!=[]? concat(_f, [[_r[0],concat(_r[1],[[pb_isClosed(_r[0], _closed)? 4 : 5,len(_r[0])-1]]),_r[2],_r[3]]]) : _f
+    ) pb_processCommands(cmds, _i+1, move? d : [concat(_r[0], d[0]),concat(_r[1], d[1]), is_num(d[2])? d[2] : _r[2],is_list(d[3])? d[3]: [[],[]]], _f, c=="z" || c=="Z"? true : move? false : _closed);
+
+function pb_isClosed(pts=[], closed=false) = closed || (len(pts)>1 && pts[0]==pb_last(pts));
 
 
 //  Applies fillets and chamfer commands to the raw point list
@@ -458,14 +497,15 @@ function pb_processCommands(cmds=[], _i=0, _r=[[],[],0,[[],[]]], _f=[]) =
 
 function pb_postProcessPathLists(data_list =[]) = [for (data=data_list)
     let(
-        pts = pb_removeAdjacentDuplicates(data[0]),
-        steps = data[1],
+        dedup = pb_removeAdjacentDuplicatesMap(data[0]),
+        pts = dedup[0],
+        steps = pb_mapSteps(data[1], dedup[1], len(pts)),
         l = len(steps),
         first_pt = steps[1][1]==0? [] : [pts[0]],
         last_pt = steps[l-2][1]==len(pts)-1? [] : [pts[len(pts)-1]],
         result = [for (i = [0: len(steps)-2]) let(
-            step = data[1][i],
-            next_step = data[1][i+1],
+            step = steps[i],
+            next_step = steps[i+1],
             start = step[1],
             end = next_step[1],
             fill = (step[0]==2)? pb_fillet(pts, step[1], step[2], step[3]) : [],
@@ -491,17 +531,18 @@ function pb_fillet(pts, index, radius, segments=0) = let(
     bc = c-b,
     l1 = norm(ba),
     l2 = norm(bc),
-    cos_angle = ba * bc / (l1 * l2),
+    cos_angle = max(-1, min(1, ba * bc / (l1 * l2))),
+    e1=assert(cos_angle < 1 - 1e-9, str("Fillet is not possible on angles of 0 degrees at point ", b))
+) cos_angle <= -1 + 1e-9? [b] : let(
     tan_half_angle = sqrt((1 - cos_angle) / (1 + cos_angle)),
     bf_length = abs(radius) / tan_half_angle,
+    e2=assert(bf_length <= l1 + 1e-9 && bf_length <= l2 + 1e-9, str("Fillet radius ", abs(radius), " can not be applied at point ", b, ". Max radius is ", min(l1, l2) * tan_half_angle)),
     ba_u = ba/l1,
     bc_u = bc/l2,
     bf = ba_u*bf_length,
     bg = bc_u*bf_length,
     f = b + bf,
     g = b + bg,
-    e1=assert(tan_half_angle!=0, "Fillet is not possible on angles of 0 degrees"),
-    e2=assert(bf_length<l1 || bf_length<l2, str("Fillet can not be applied. Max radius is ",min(l1, l2))),
     sig = sign(ba[0] * bc[1] - ba[1] * bc[0]) * (radius<0? -1 : 1),
     ps = pb_curveBetweenPoints(f, g, abs(radius) * sig, segments)[0]
 ) ps;
@@ -551,7 +592,7 @@ function pb_ellipseCenter(p1=[], p2=[], rx, ry, angle=0, long=false, ccw=false)=
 P = [[cos(-angle), sin(-angle)], [-sin(-angle), cos(-angle)]] * ((p1-p2)*0.5),
 x = P[0], y = P[1], a =  ((x * x) / (rx * rx) ) + ( (y * y) / (ry * ry) ),
 rx = a > 1? (sqrt(a) * abs(rx)) : abs(rx), ry = a > 1? (sqrt(a) * abs(ry)) : abs(ry),
-co = (long == ccw? 1 : -1) * sqrt(( (rx*rx*ry*ry) - (rx*rx*y*y) - (ry*ry*x*x) ) / ( (rx*rx*y*y) + (ry*ry*x*x) )),
+co = (long == ccw? 1 : -1) * sqrt(max(0, ( (rx*rx*ry*ry) - (rx*rx*y*y) - (ry*ry*x*x) ) / ( (rx*rx*y*y) + (ry*ry*x*x) ))),
 C = ([[ cos(-angle), -sin(-angle)],[sin(-angle), cos(-angle)]] * [rx*y/ry, -ry*x/rx] * co) + ((p1+p2)*0.5)) C;
 
 
@@ -569,25 +610,30 @@ C = ([[ cos(-angle), -sin(-angle)],[sin(-angle), cos(-angle)]] * [rx*y/ry, -ry*x
 //  return      List with two values.
 //      return[0]   2D point list forming a polyline representing the ellipseArc.
 //      return[1]   2D point which represents the position of the ellipse center point.
-function pb_ellipseArc(p1=[], p2=[], rx, ry, angle=0, long=false, ccw=false, skip_first=false) = rx==0||ry==0? [p1,p2] : let(
-    d = norm(p2-p1),
-    e = assert(rx*2>=d, str("pb_ellipseArc - Radius:",rx," is too small for distance:",d)),
-    pc = pb_ellipseCenter(p2,p1,rx,ry,angle, long, ccw),
-    
+function pb_ellipseArc(p1=[], p2=[], rx, ry, angle=0, long=false, ccw=false, skip_first=false) =
+    p1==p2? [skip_first? [] : [p1], p1] :
+    rx==0||ry==0? [skip_first? [p2] : [p1,p2], (p1+p2)/2] : let(
+    hp = [[cos(-angle), sin(-angle)], [-sin(-angle), cos(-angle)]] * ((p1-p2)*0.5),
+    lambda = (hp[0]*hp[0])/(rx*rx) + (hp[1]*hp[1])/(ry*ry),
+    srx = lambda>1? sqrt(lambda) * abs(rx) : abs(rx),
+    sry = lambda>1? sqrt(lambda) * abs(ry) : abs(ry),
+    pc = pb_ellipseCenter(p2,p1,srx,sry,angle, long, ccw),
+
     m = [[cos(angle), -sin(angle)],[sin(angle), cos(angle)]],
     nm = [[cos(-angle), -sin(-angle)],[sin(-angle), cos(-angle)]],
     v1 = (p1-pc) * nm, v2 = (p2-pc) * nm,
-    a1 = (v1[1]<0? 180 : 0)+ atan2(v1[0]/v1[1],rx/ry),
-    a2 = (v2[1]<0? 180 : 0)+ atan2(v2[0]/v2[1],rx/ry),
-    da = abs(a2 - a1 % 360), das = da<=180? da : 360-da,
-    cda = long? 360-das : das,
-  
-    s = pb_segmentsPerCircle((rx+ry)/2),
+    a1 = atan2(v1[0]/srx, v1[1]/sry),
+    a2 = atan2(v2[0]/srx, v2[1]/sry),
+    cda = ccw? pb_mod360(a1 - a2) : pb_mod360(a2 - a1),
 
-    steps = floor(abs(cda*s/360)),
+    s = pb_segmentsPerCircle((srx+sry)/2),
+
+    steps = max(1, floor(abs(cda*s/360))),
     sa = ccw? -(cda/steps) : cda/steps,
-    pts = steps<=2? [p2] : [for(i=[1:steps-1]) let(a = a1 + (sa * i)%360) pc+[sin(a) * rx , cos(a) * ry] * m, p2]
+    pts = steps<2? [p2] : [for(i=[1:steps-1]) let(a = a1 + (sa * i)) pc+[sin(a) * srx , cos(a) * sry] * m, p2]
 ) [skip_first? pts : concat([p1],pts),concat(pc,0)];
+
+function pb_mod360(a) = let(m = a % 360) m<0? m + 360 : m;
 
 //  function pb_curveBetweenPoints(p1, p2, radius)
 //
@@ -599,7 +645,7 @@ function pb_ellipseArc(p1=[], p2=[], rx, ry, angle=0, long=false, ccw=false, ski
 //      return[0]    (list)   List of the 2D point list describing the curve. The list includes p1 and p2.
 //      return[1]    (number) Angle of the last line segment in the curve
 //      return[2]    (list)   List of two numbers representing a 2D point. This point is the center of the circle segment drawn.
-function pb_curveBetweenPoints(p1=[], p2=[], radius=0, segments=0) = radius==0? [p1,p2] : let(
+function pb_curveBetweenPoints(p1=[], p2=[], radius=0, segments=0) = radius==0? [[p1,p2], pb_angle(p1,p2), (p1+p2)/2] : let(
     d = norm(p2-p1),
     r = abs(radius),
     e = assert(r*2>=d, str("Radius:",r," is too small for distance:",d)),
@@ -614,9 +660,9 @@ function pb_curveBetweenPoints(p1=[], p2=[], radius=0, segments=0) = radius==0? 
     da = a2 - a1 % 360,
     cda = da<-180? 360 + da : da>180? -360 + da : da,
     //steps = floor(abs(cda*($fn==0? 1/$fa : $fn/360))),
-    steps = segments==0? floor(abs(cda * pb_segmentsPerCircle(radius) / 360)) : segments,
+    steps = max(1, segments==0? floor(abs(cda * pb_segmentsPerCircle(radius) / 360)) : segments),
     sa = cda/steps,
-    pts = steps<=2? [p1,p2] : [p1,for(i=[1:steps-1]) [sin(a1 + (sa * i)) * r + pc[0], cos(a1 + (sa * i)) * r + pc[1]],p2]
+    pts = steps<2? [p1,p2] : [p1,for(i=[1:steps-1]) [sin(a1 + (sa * i)) * r + pc[0], cos(a1 + (sa * i)) * r + pc[1]],p2]
 ) [pts,sign(sa)*90+a1+cda, pc];
 
 
@@ -629,7 +675,7 @@ function pb_curveBetweenPoints(p1=[], p2=[], radius=0, segments=0) = radius==0? 
 //  p1      (list)   List of two numbers representing the 2D end point of the curve.
 //  n       (number) The number of points that should be returned.
 //  return  (list)   List of 2D points resembling the quadratic curve.
-function pb_bezier_quadratic_curve(p0, c, p1, n = $pb_spline, skip_first=false) = [for(t = [skip_first? 1: 0 : n]) let(t0=t/n, t1=pow(1 - t0, 2), t2=pow(t0, 2)) [p0[0] * t1 + 2 * c[0] * t0 * (1 - t0) + p1[0] * t2, p0[1] * t1 + 2 * c[1] * t0 * (1 - t0) + p1[1] * t2]];
+function pb_bezier_quadratic_curve(p0, c, p1, n, skip_first=false) = let(n = n==undef? pb_splineSegments() : n) [for(t = [skip_first? 1: 0 : n]) let(t0=t/n, t1=pow(1 - t0, 2), t2=pow(t0, 2)) [p0[0] * t1 + 2 * c[0] * t0 * (1 - t0) + p1[0] * t2, p0[1] * t1 + 2 * c[1] * t0 * (1 - t0) + p1[1] * t2]];
 
 //  function pb_bezier_cubic_curve(p0, c0, c1, p1, n)
 //
@@ -640,7 +686,7 @@ function pb_bezier_quadratic_curve(p0, c, p1, n = $pb_spline, skip_first=false) 
 //  p1      (list)   List of two numbers representing the 2D end point of the curve.
 //  n       (number) The number of points that should be returned.
 //  return  (list)   List of 2D points resembling the cubic curve.
-function pb_bezier_cubic_curve(p0, c0, c1, p1, n = $pb_spline, skip_first=false) = [for(t = [skip_first? 1: 0 : n]) let(t0=t/n, t1=pow((1 - t0), 3),t2=pow((1 - t0), 2),t3=pow(t0, 2) * (1 - t0), t4=pow(t0, 3)) [ p0[0] * t1 + 3 * c0[0] * t0 * t2 + 3 * c1[0] * t3 + p1[0] * t4, p0[1] * t1 + 3 * c0[1] * t0 * t2 + 3 * c1[1] * t3 + p1[1] * t4]];
+function pb_bezier_cubic_curve(p0, c0, c1, p1, n, skip_first=false) = let(n = n==undef? pb_splineSegments() : n) [for(t = [skip_first? 1: 0 : n]) let(t0=t/n, t1=pow((1 - t0), 3),t2=pow((1 - t0), 2),t3=pow(t0, 2) * (1 - t0), t4=pow(t0, 3)) [ p0[0] * t1 + 3 * c0[0] * t0 * t2 + 3 * c1[0] * t3 + p1[0] * t4, p0[1] * t1 + 3 * c0[1] * t0 * t2 + 3 * c1[1] * t3 + p1[1] * t4]];
 
 
 //function pb_do_render($children, parent_module_name) = ($children == 0 || parent_module_name == "M" || parent_module_name == "m");
@@ -654,7 +700,7 @@ function pb_do_render(children, parent_module_name) = let(
 //  x     (number)  x value of the 2D start point initialisation. Default to zero if not provided.
 //  y     (number)  y value of the 2D start point initialisation. Default to zero if not provided.
 //  a     (number)  angle of the path initialisation. Default to zero if not provided.
-module m(x=0, y=0, a=0, $pb_spline=10){
+module m(x=0, y=0, a=0){
     $pb_fn = $fn;
     $pb_fa=$fa;
     $pb_fs=$fs;
@@ -672,7 +718,7 @@ module m(x=0, y=0, a=0, $pb_spline=10){
 //  x     (number)  x value of the 2D start point initialisation. Default to zero if not provided.
 //  y     (number)  y value of the 2D start point initialisation. Default to zero if not provided.
 //  a     (number)  angle of the path initialisation. Default to zero if not provided.
-module M(x=0, y=0, a=0, $pb_spline=10){
+module M(x=0, y=0, a=0){
     if (pb_do_render($children, parent_module(0))){
         pb_draw();
     }
@@ -698,14 +744,16 @@ module M(x=0, y=0, a=0, $pb_spline=10){
 //      return[0]  (list)    2D points list of the points generated by the command. The list is empty if not relevant.
 //      return[1]  (list)    List representing a post processing command. The list is empty if not relevant.
 //      return[2]  (number)  New current angle after the command completed. 
-function _pb_horz(last=[], args=[], rel=false, angle) = let(x=rel? last[0] + args[0] : args[0]) x==last[0]? [[[]],[],angle,[[],[]]] : [[[x, last[1]]], [], x > last[0]? 90 : 270,[[],[]]];
+function _pb_horz(last=[], args=[], rel=false, angle, _i=0, _r=[]) = _i>=len(args)? [_r,[],angle,[[],[]]] : let(
+    x=rel? last[0] + args[_i] : args[_i]
+) x==last[0]? _pb_horz(last, args, rel, angle, _i+1, _r) : _pb_horz([x, last[1]], args, rel, x > last[0]? 90 : 270, _i+1, concat(_r, [[x, last[1]]]));
 
 //  module h(last, rel, args)
 //
 //  Adds a point with the same y value as the last point but a new x value relative from the last known point.
 //  x       (number)  x value for new 2D point relative from the last known 2D point.
 module h(x){
-    data = _pb_horz(pb_last($pb_pts), [x], true, $pb_angle);
+    data = _pb_horz(pb_last($pb_pts), is_list(x)? x : [x], true, $pb_angle);
     $pb_pts = concat($pb_pts, data[0]);
     $pb_angle = data[2]==undef? $pb_angle : data[2];
     $pb_ctrl_pts = data[3];
@@ -718,7 +766,7 @@ module h(x){
 //  Adds a point with the same y value as the last point but a new absolute x value .
 //  x       (number)  x value for new 2D point in absolute coordinates.
 module H(x){
-    data = _pb_horz(pb_last($pb_pts), [x], false, $pb_angle);
+    data = _pb_horz(pb_last($pb_pts), is_list(x)? x : [x], false, $pb_angle);
     $pb_pts = concat($pb_pts, data[0]);
     $pb_angle = data[2];
     $pb_ctrl_pts = data[3];
@@ -738,11 +786,13 @@ module H(x){
 //      return[0]  (list)    2D points list of the points generated by the command. The list is empty if not relevant.
 //      return[1]  (list)    List representing a post processing command. The list is empty if not relevant.
 //      return[2]  (number)  New current angle after the command completed. 
-function _pb_vert(last=[], args=[], rel=false, angle) = let(y=rel? last[1] + args[0] : args[0]) y==last[1]? [[[]],[],angle,[[],[]]] : [[[last[0],y]], [], y > last[0]? 0 : 180,[[],[]]];
+function _pb_vert(last=[], args=[], rel=false, angle, _i=0, _r=[]) = _i>=len(args)? [_r,[],angle,[[],[]]] : let(
+    y=rel? last[1] + args[_i] : args[_i]
+) y==last[1]? _pb_vert(last, args, rel, angle, _i+1, _r) : _pb_vert([last[0], y], args, rel, y > last[1]? 0 : 180, _i+1, concat(_r, [[last[0], y]]));
 
 //  Adds point y units away from the last 
 module v(y){
-    data = _pb_vert(pb_last($pb_pts), [y], true, $pb_angle);
+    data = _pb_vert(pb_last($pb_pts), is_list(y)? y : [y], true, $pb_angle);
     $pb_pts = concat($pb_pts, data[0]);
     $pb_angle = data[2];
     $pb_ctrl_pts = data[3];
@@ -752,7 +802,7 @@ module v(y){
 
 //  Adds a point vertically from the last point to absolute coordinate y
 module V(y){
-    data = _pb_vert(pb_last($pb_pts), [y], false, $pb_angle);
+    data = _pb_vert(pb_last($pb_pts), is_list(y)? y : [y], false, $pb_angle);
     $pb_pts = concat($pb_pts, data[0]);
     $pb_angle = data[2];
     $pb_ctrl_pts = data[3];
@@ -769,7 +819,7 @@ module V(y){
 //      return[0]  (list)    2D points list of the points generated by the command. The list is empty if not relevant.
 //      return[1]  (list)    List representing a post processing command. The list is empty if not relevant.
 //      return[2]  (number)  New current angle after the command completed. 
-function _pb_close(pts, angle) = [[], [], angle];
+function _pb_close(pts, angle) = [[], [], angle, [[],[]]];
 
 //  function _pb_line
 //
@@ -871,9 +921,9 @@ function _pb_smooth_cubic(last=[], args=[], rel=false, angle, ctrl_pts, _i=0, _g
     cn = pb_reflectPntOn(c1,p1),
     _r = concat(_r, pb_bezier_cubic_curve(p0, c0, c1, p1, skip_first=true))) _i==len(_g)-1? [_r,[], pb_calcExitAngle(_r),[[],cn]] : _pb_smooth_cubic(p1, args, rel, angle, [[],cn], _i+1, _g, _r);
 
-module s(cx2, cy2, x, y, n=$pb_spline){
+module s(cx2, cy2, x, y, n=undef){
     args = is_num(cx2)? [cx2, cy2, x, y] : cx2;
-    data = _pb_smooth_cubic(pb_last($pb_pts), args, true, $pb_angle, $pb_ctrl_pts,$pb_spline);
+    data = _pb_smooth_cubic(pb_last($pb_pts), args, true, $pb_angle, $pb_ctrl_pts);
     $pb_pts = concat($pb_pts, data[0]);
     $pb_angle = data[2];
     $pb_ctrl_pts = data[3];
@@ -881,9 +931,9 @@ module s(cx2, cy2, x, y, n=$pb_spline){
     children();     
 }
 
-module S(cx2, cy2, x, y, n=$pb_spline){
+module S(cx2, cy2, x, y, n=undef){
     args = is_num(cx2)? [cx2, cy2, x, y] : cx2;
-    data = _pb_smooth_cubic(pb_last($pb_pts), args, false, $pb_angle, $pb_ctrl_pts,$pb_spline);
+    data = _pb_smooth_cubic(pb_last($pb_pts), args, false, $pb_angle, $pb_ctrl_pts);
     $pb_pts = concat($pb_pts, data[0]);
     $pb_angle = data[2];
     $pb_ctrl_pts = data[3];
@@ -903,7 +953,7 @@ function _pb_quadratic(last=[], args=[], rel=false, angle, _i=0, _g, _r=[]) = le
     p1 = rel? last + [b[2],b[3]] : [b[2],b[3]],
     _r = concat(_r, pb_bezier_quadratic_curve(p0, c, p1, skip_first=true))) _i==len(_g)-1? [_r,[],pb_calcExitAngle(_r),[pb_reflectPntOn(c,p1),[]]] : _pb_quadratic(p1, args, rel, angle, _i+1, _g, _r);
 
-module q(cx, cy, x, y, n=$pb_spline){
+module q(cx, cy, x, y, n=undef){
     args = is_num(cx)? [cx, cy, x, y] : cx;
     data = _pb_quadratic(pb_last($pb_pts), args, true, $pb_angle);
     $pb_pts = concat($pb_pts, data[0]);
@@ -913,7 +963,7 @@ module q(cx, cy, x, y, n=$pb_spline){
     children();     
 }
 
-module Q(cx, cy, x, y, n=$pb_spline){
+module Q(cx, cy, x, y, n=undef){
     args = is_num(cx)? [cx, cy, x, y] : cx;
     data = _pb_quadratic(pb_last($pb_pts), args, false, $pb_angle);
     $pb_pts = concat($pb_pts, data[0]);
@@ -936,7 +986,7 @@ function _pb_smooth_quadratic(last=[], args=[], rel=false, angle, ctrl_pts, _i=0
     cn = pb_reflectPntOn(c, p1),
     _r = concat(_r, pb_bezier_quadratic_curve(p0, c, p1, skip_first=true))) _i==len(_g)-1? [_r,[],pb_calcExitAngle(_r),[cn,[]]] : _pb_smooth_quadratic(p1, args, rel, angle, [cn,[]], _i+1, _g, _r);
 
-module t(x, y, n=$pb_spline){
+module t(x, y, n=undef){
     args = is_num(x)? [x, y] : x;
     data = _pb_smooth_quadratic(pb_last($pb_pts), args, true, $pb_angle, $pb_ctrl_pts);
     $pb_pts = concat($pb_pts, data[0]);
@@ -946,7 +996,7 @@ module t(x, y, n=$pb_spline){
     children();     
 }
 
-module T(x, y, n=$pb_spline){
+module T(x, y, n=undef){
     args = is_num(x)? [x, y] : x;
     data = _pb_smooth_quadratic(pb_last($pb_pts), args, false, $pb_angle, $pb_ctrl_pts);
     $pb_pts = concat($pb_pts, data[0]);
@@ -965,11 +1015,11 @@ function _pb_arc(last=[], args=[], rel=false, angle, _i=0, _g, _r=[]) = let(
     b = _g[_i],
     rx = b[0],
     ry = b[1],
-    angle = b[2],
-    long = b[3],
-    sweep = b[4],
+    rotation = b[2],
+    long = b[3]? true : false,
+    sweep = b[4]? true : false,
     p2 = rel? last + [b[5], b[6]] : [b[5], b[6]],
-    d = pb_ellipseArc(last, p2, rx, ry, angle, long, sweep, true),
+    d = pb_ellipseArc(last, p2, rx, ry, -rotation, long, sweep, true),
     _r = concat(_r, d[0])) _i==len(_g)-1? [_r, [], pb_calcExitAngle(d[0]),[[],[]]] : _pb_arc(p2, args, rel, angle, _i+1, _g, _r);
 
 //  arc creates an ellipse according the x and y radius.
@@ -1046,7 +1096,8 @@ module Polar(d, a){
 function _pb_forward(last=[0,0], args=[], rel=false, angle) = let(
         l = len(args), p1 = last, d = l==1? args[0] : 0.001, p2 = p1+[sin(angle)*d, cos(angle)*d],
         bds = [for(b=l==1? [] : l==2? [[args[0]-1,args[1]],[args[0],args[1]],[args[0],args[1]+1]] : pb_groupsOf(2, args)[1]) rel? last+b : b],
-        pt = l==1? [[p2]] : l>1? pb_intersectLineWithPolyline([p1,p2],bds,true,true, false, l==2?undef:true) : [[[]]]) [len(pt)>0?[pt[0][0]]:[],[],angle,[[],[]]];
+        hits = l>1? [for(h=pb_intersectLineWithPolyline([p1,p2],bds,true,p1, undef, l==2?undef:true)) if ((h[0]-p1)*(p2-p1) > 1e-12) h] : [],
+        pt = l==1? [[p2]] : hits) [len(pt)>0?[pt[0][0]]:[],[],angle,[[],[]]];
 
 module forward(d){
     data = _pb_forward(pb_last($pb_pts), is_num(d)? [d] : d, true, $pb_angle);
@@ -1121,7 +1172,7 @@ module Angle(a){
 }
 
 //  Inserts a fillet at the current point with the given radius and optional fixed number of segments. set radius to negative to turn the fillet outwards
-function _pb_fillet(pts, args=[], angle) = [[],args[0]==0? [] : [[2, len(pts)-1, args[0], args[1]? args[1] : $fn]],angle];
+function _pb_fillet(pts, args=[], angle) = [[],args[0]==0? [] : [[2, len(pts)-1, args[0], args[1]? args[1] : $fn]],angle,[[],[]]];
 module fillet(r, s){
     data = _pb_fillet($pb_pts, [r, s], $pb_angle);
     $pb_post = concat($pb_post, data[1]);  //  fillet tag

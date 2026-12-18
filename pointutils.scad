@@ -74,7 +74,7 @@ function rotate(pt, angle) = let (
     c = cos(angle),
     s = sin(angle),
     nx = (c * pt[0]) + (s * pt[1]),
-    ny = (c * pt[1]) - (s * pt[0])) [nx, ny, z];
+    ny = (c * pt[1]) - (s * pt[0])) pt[2]==undef? [nx, ny] : [nx, ny, pt[2]];
 //echo(rotatePoint([0,60],-10));
 
 //  function rotatePoints(pts=[], angles=[0,0,0], z_offset=0)
@@ -105,14 +105,14 @@ function rotatePoints(pts=[], angles=[0,0,0], z_offset=0, _i=0, _pts=[]) = let(
     ax = angles[0] == undef? 0 : angles[0],
     ay = angles[1] == undef? 0 : angles[1],
     az = angles[2] == undef? 0 : angles[2],
-    npx = rotatePoint([pts[_i][1],pts[_i][2],0], ax),
+    npx = rotatePoint([pts[_i][1],pts[_i][2]==undef? 0 : pts[_i][2],0], ax),
     npx1 = [pts[_i][0],npx[0],npx[1]],
     npy = rotatePoint([npx1[0], npx1[2], npx1[1]], ay),
     npy1 = [npy[0], npx1[1],npy[1]],
     npz = rotatePoint([npy1[0], npy1[1], npy1[2]], az),
     npz1 = pts[_i][2]==undef && ax==0 && ay==0? [npz[0], npz[1]] : [npz[0], npz[1],npz[2]],
     _pts = concat(_pts, [npz1])
-    ) _i<len(pts)-1? rotatePoints(pts, angles, z_offset, _i+1, _pts) : translatePoints(_pts,[0,0,z_offset]);
+    ) _i<len(pts)-1? rotatePoints(pts, angles, z_offset, _i+1, _pts) : z_offset==0? _pts : translatePoints(_pts,[0,0,z_offset]);
     
 
 //pts = [[40,0,30],[40,0,40],[80,0,40],[80,0,30]];
@@ -126,7 +126,7 @@ function rotatePoints(pts=[], angles=[0,0,0], z_offset=0, _i=0, _pts=[]) = let(
 //  translate (list)  List of two or three numbers representing the vector to translate the points with
 //  return    (list)  List of scales points.
 
-function translatePoints(pts=[], translate=[0,0]) = [for(p=pts)[ for(j=[0:len(p)-1]) translate[j]!=undef? p[j]+translate[j] : p[j]]];
+function translatePoints(pts=[], translate=[0,0]) = [for(p=pts)[ for(j=[0:max(len(p), len(translate))-1]) (p[j]==undef? 0 : p[j]) + (translate[j]==undef? 0 : translate[j])]];
 
 //  scalePoints(pts=[], scale=[])
 //
@@ -135,7 +135,7 @@ function translatePoints(pts=[], translate=[0,0]) = [for(p=pts)[ for(j=[0:len(p)
 //  scale     (list)  List of two or three numbers representing the vector to scale the points with
 //  return    (list)  List of scales points.
 
-function scalePoints(pts=[], scale=[0,0]) = [for(p=pts)[ for(j=[0:len(p)-1]) scale[j]!=undef? p[j]*scale[j] : p[j]]];
+function scalePoints(pts=[], scale=[1,1]) = [for(p=pts)[ for(j=[0:len(p)-1]) scale[j]!=undef? p[j]*scale[j] : p[j]]];
 
 //  BETA - maxXDist(pts=[], dist=1)
 //
@@ -145,13 +145,13 @@ function scalePoints(pts=[], scale=[0,0]) = [for(p=pts)[ for(j=[0:len(p)-1]) sca
 //  dist      (number)  The maximum distance allowed before dividing starts
 //  return    (list)    Adjusted list of 2D or 3D points.
 
-function maxXDist(pts=[], dist=1, _i=0, _pts=[]) = let(
+function maxXDist(pts=[], dist=1, _i=0, _pts=[]) = len(pts)<2? pts : _i==len(pts)-1? concat(_pts, [pts[_i]]) : let(
     dx = pts[_i+1][0] - pts[_i][0],
     sx = dist==0? 1 : floor(abs(dx)/dist)+1,
     seg = sx==1? dx : dx / sx,
-    ipt = sx<0? [for(i=[sx:-1:0]) [pts[_i][0]+ i*seg, pts[_i][1], pts[_i][2]]] : [for(i=[0:sx]) [pts[_i][0]+ i*seg, pts[_i][1], pts[_i][2]]]
+    ipt = sx<0? [for(i=[sx:-1:0]) [pts[_i][0]+ i*seg, pts[_i][1], pts[_i][2]]] : [for(i=[0:sx-1]) [pts[_i][0]+ i*seg, pts[_i][1], pts[_i][2]]]
     //e=echo(dx, sx, seg)
-    )_i<len(pts)-1? maxXDist(pts, dist, _i+1, concat(_pts,ipt)) : _pts;
+    ) maxXDist(pts, dist, _i+1, concat(_pts,ipt));
    
 //  BETA - bendPoints(pts=[], x=0, r=1)
 //
@@ -163,7 +163,6 @@ function maxXDist(pts=[], dist=1, _i=0, _pts=[]) = let(
 function bendPoints(pts=[], x=0, r=1) = let(
     c = 2 * PI *r,
     degPerUnit = 360 / c,
-    e=echo(degPerUnit),
     seg = _pu_segmentsPerCircle(r),
     _pts = maxXDist(pts, c/seg)
    ) [for (pt=_pts)let(
@@ -232,7 +231,7 @@ module sp(pts=[], r=1, color="yellow"){
 function _pu_segmentsPerCircle(r=1) = $fn>0?($fn>=3?$fn:3):ceil(max(min(360/$fa,abs(r)*2*PI/$fs),5));
 
 //  function distanceBetween calculates the distance between two 2D or 3D points
-function distanceBetween(pt1, pt2) = sqrt(pow(pt2[0] - pt1[0], 2) + pow(pt2[1] - pt1[1], 2) + pow(pt2[2]==undef? 0 : pt2[2] - pt1[2]==undef? 0 : pt1[2], 2));
+function distanceBetween(pt1, pt2) = sqrt(pow(pt2[0] - pt1[0], 2) + pow(pt2[1] - pt1[1], 2) + pow(pt2[2]==undef || pt1[2]==undef? 0 : pt2[2] - pt1[2], 2));
 
 //  function lengthPoints(pts=[])
 //
@@ -240,7 +239,7 @@ function distanceBetween(pt1, pt2) = sqrt(pow(pt2[0] - pt1[0], 2) + pow(pt2[1] -
 //  this can be 2D or 3D points.
 //  pts       (list)   2D or 3D point list
 //  return    (number) Total length of the path.
-function lengthPoints(pts=[], _i=0, _sum=0) = _i<len(pts)-2? lengthPoints(pts, _i+1, _sum + distanceBetween(pts[_i], pts[_i+1])) : _sum; 
+function lengthPoints(pts=[], _i=0, _sum=0) = _i<len(pts)-1? lengthPoints(pts, _i+1, _sum + distanceBetween(pts[_i], pts[_i+1])) : _sum; 
 
 // given two points, a, b, find equation for line that is parallel to line 
 // segment but offset to the right by offset dist
@@ -311,4 +310,4 @@ function _os_iterative_remove_edges(p, dist) =
 // given a polygon, offset each vertex using the corner offset method above
 // note: this can produce self-intersections depending on the 'curvature' and offset
 function offset_poly(pts, dist) = 
-  _offset_poly(_iterative_remove_edges(pts, dist), dist);
+  _os_offset_poly(_os_iterative_remove_edges(pts, dist), dist);

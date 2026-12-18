@@ -17,8 +17,8 @@ end_shape = "m0,0v5h27.5fillet3V20fillet8H60v-5h-27.5fillet3V0fillet8H0";
 
 //  This is what the shapes looks like
 
-translate([30,40,0]) color("blue") polygon(svgPoints(svgTweenPath(start_shape, end_shape, 0))[0]);
-translate([-30,40,0]) color("red") mirror([-1,0,0]) polygon(svgPoints(svgTweenPath(start_shape, end_shape, 1))[0]);
+translate([30,40,0]) color("blue") linear_extrude(1) polygon(svgPoints(svgTweenPath(start_shape, end_shape, 0))[0]);
+translate([-30,40,0]) color("red") mirror([-1,0,0]) linear_extrude(1) polygon(svgPoints(svgTweenPath(start_shape, end_shape, 1))[0]);
 
 //  Building the mesh
 
